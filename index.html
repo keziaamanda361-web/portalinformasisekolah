@@ -1,0 +1,669 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Portal Informasi - SMAN 1 DRAMAGA</title>
+    
+    <!-- Tailwind CSS for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Supabase JS Client -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet CSS for Maps -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    
+    <style>
+        body { font-family: 'Inter', sans-serif; background-color: #fdf2f8; }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #fce7f3; }
+        ::-webkit-scrollbar-thumb { background: #f472b6; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #ec4899; }
+        .modal { display: none; }
+        .modal.flex { display: flex; }
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border-left-color: #ec4899;
+            animation: spin 1s ease infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        .tab-btn.active-tab { background-color: #ec4899; color: white; }
+        .sub-tab-btn.active-sub-tab { background-color: #fbcfe8; color: #be185d; }
+        #map { height: 400px; border-radius: 12px; }
+        /* Styles for Org Chart */
+        .org-chart ul {
+            position: relative;
+            padding: 1em 0;
+            white-space: nowrap;
+            margin: 0 auto;
+            text-align: center;
+        }
+        .org-chart ul::after {
+            content: '';
+            display: table;
+            clear: both;
+        }
+        .org-chart li {
+            display: inline-block;
+            vertical-align: top;
+            text-align: center;
+            list-style-type: none;
+            position: relative;
+            padding: 1em .5em 0 .5em;
+        }
+        .org-chart li::before, .org-chart li::after {
+            content: '';
+            position: absolute;
+            top: 0;
+            right: 50%;
+            border-top: 2px solid #f472b6;
+            width: 50%;
+            height: 1em;
+        }
+        .org-chart li::after {
+            right: auto;
+            left: 50%;
+            border-left: 2px solid #f472b6;
+        }
+        .org-chart li:only-child::after, .org-chart li:only-child::before {
+            display: none;
+        }
+        .org-chart li:only-child { padding-top: 0; }
+        .org-chart li:first-child::before, .org-chart li:last-child::after {
+            border: 0 none;
+        }
+        .org-chart li:last-child::before {
+            border-right: 2px solid #f472b6;
+            border-radius: 0 5px 0 0;
+        }
+        .org-chart li:first-child::after {
+            border-radius: 5px 0 0 0;
+        }
+        .org-chart ul ul::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 50%;
+            border-left: 2px solid #f472b6;
+            width: 0;
+            height: 1em;
+        }
+        .org-chart li div {
+            border: 2px solid #f472b6;
+            padding: .5em .75em;
+            text-decoration: none;
+            color: #333;
+            background-color: #fff;
+            display: inline-block;
+            border-radius: 10px;
+            min-width: 120px;
+        }
+        .org-chart li div .title {
+            color: #be185d;
+            font-weight: bold;
+            font-size: 0.875rem;
+        }
+        .break { background-color: #fce7f3; font-weight: bold; color: #be185d; text-align: center;}
+    </style>
+</head>
+<body class="bg-pink-50 text-gray-800">
+
+    <!-- Role Selection Overlay -->
+    <div id="role-selection-overlay" class="fixed inset-0 bg-pink-100 bg-opacity-95 backdrop-blur-sm flex items-center justify-center z-50">
+        <div class="bg-white p-8 rounded-2xl shadow-2xl text-center max-w-md w-full">
+            <h2 class="text-2xl font-bold text-pink-600 mb-2">Selamat Datang!</h2>
+            <p class="text-gray-600 mb-6">Silakan pilih peran Anda untuk masuk.</p>
+            <div class="space-y-3">
+                <button onclick="selectRole('siswa')" class="w-full bg-pink-500 hover:bg-pink-600 text-white font-bold py-3 px-4 rounded-lg transition-transform transform hover:scale-105">Masuk sebagai Siswa</button>
+                <button onclick="selectRole('guru')" class="w-full bg-blue-500 hover:bg-blue-600 text-white font-bold py-3 px-4 rounded-lg transition-transform transform hover:scale-105">Masuk sebagai Guru</button>
+                <button onclick="selectRole('admin')" class="w-full bg-gray-700 hover:bg-gray-800 text-white font-bold py-3 px-4 rounded-lg transition-transform transform hover:scale-105">Masuk sebagai Administrator</button>
+            </div>
+            <div id="student-name-form" class="mt-4" style="display: none;"><input type="text" id="student-name-input" class="w-full p-3 border border-gray-300 rounded-lg mb-2" placeholder="Masukkan Nama Lengkap Anda"><button onclick="loginStudent()" class="w-full bg-pink-600 text-white font-bold py-3 px-4 rounded-lg">Lanjutkan</button></div>
+            <div id="admin-password-form" class="mt-4" style="display: none;"><input type="password" id="admin-password-input" class="w-full p-3 border border-gray-300 rounded-lg mb-2" placeholder="Masukkan Password Admin"><p id="admin-error-msg" class="text-red-500 text-sm mb-2" style="display: none;">Password salah!</p><button onclick="loginAdmin()" class="w-full bg-gray-800 text-white font-bold py-3 px-4 rounded-lg">Login</button></div>
+        </div>
+    </div>
+
+    <!-- Main Container -->
+    <div id="main-container" class="container mx-auto p-4 sm:p-6 md:p-8 max-w-7xl" style="display: none;">
+        <header class="flex flex-col sm:flex-row items-center justify-between mb-8 pb-4 border-b-2 border-pink-200">
+            <div class="flex items-center gap-4">
+                <img src="https://images.unsplash.com/photo-1560419438-a05b38a7b1b2?q=80&w=1974&auto=format&fit=crop" alt="Logo SMAN 1 DRAMAGA" class="h-16 w-16 sm:h-20 sm:w-20 rounded-full object-cover border-2 border-white shadow-md">
+                <div><h1 class="text-2xl sm:text-3xl md:text-4xl font-bold text-pink-600">SMAN 1 DRAMAGA</h1><p class="text-sm sm:text-base text-gray-600">Portal Informasi Sekolah</p></div>
+            </div>
+            <div class="flex items-center gap-4 mt-4 sm:mt-0"><p id="role-display" class="font-semibold text-pink-600 bg-pink-100 py-2 px-4 rounded-lg text-center"></p><button onclick="showRoleSelection()" class="bg-gray-500 hover:bg-gray-600 text-white font-bold py-2 px-4 rounded-lg shadow-md">Kembali</button></div>
+        </header>
+
+        <nav class="flex flex-wrap justify-center gap-2 sm:gap-4 mb-8">
+            <button id="tab-admin-dashboard" onclick="showTab('admin-dashboard')" class="tab-btn bg-white text-gray-700 py-2 px-5 rounded-lg shadow-sm font-semibold transition" style="display: none;">Dashboard</button>
+            <button onclick="showTab('profil')" class="tab-btn bg-white text-gray-700 py-2 px-5 rounded-lg shadow-sm font-semibold transition">Profil Sekolah</button>
+            <button onclick="showTab('berita')" class="tab-btn active-tab bg-white text-gray-700 py-2 px-5 rounded-lg shadow-sm font-semibold transition">Berita & Pengumuman</button>
+            <button onclick="showTab('akademik')" class="tab-btn bg-white text-gray-700 py-2 px-5 rounded-lg shadow-sm font-semibold transition">Akademik</button>
+            <button onclick="showTab('agenda')" class="tab-btn bg-white text-gray-700 py-2 px-5 rounded-lg shadow-sm font-semibold transition">Agenda</button>
+            <button onclick="showTab('galeri')" class="tab-btn bg-white text-gray-700 py-2 px-5 rounded-lg shadow-sm font-semibold transition">Galeri</button>
+            <button onclick="showTab('kontak')" class="tab-btn bg-white text-gray-700 py-2 px-5 rounded-lg shadow-sm font-semibold transition">Kontak</button>
+        </nav>
+
+        <main id="content-container">
+            <!-- Dynamic Content START -->
+            <div id="profil-content" class="tab-content" style="display:none;">
+                <h2 class="text-2xl font-bold mb-6 text-pink-700 text-center">Profil SMAN 1 Dramaga</h2>
+                <div class="bg-white p-6 rounded-xl shadow-lg space-y-8">
+                    <div>
+                        <h3 class="text-xl font-bold mb-2 text-pink-600">Visi</h3>
+                        <p class="text-gray-700">"Menjadi sekolah unggul yang menghasilkan lulusan berakhlak mulia, cerdas, kompetitif, dan berwawasan lingkungan."</p>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-bold mb-2 text-pink-600">Misi</h3>
+                        <ul class="list-disc list-inside text-gray-700 space-y-1">
+                            <li>Meningkatkan keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa.</li>
+                            <li>Mengembangkan potensi akademik dan non-akademik siswa secara optimal.</li>
+                            <li>Menciptakan lingkungan belajar yang kondusif, bersih, dan hijau.</li>
+                            <li>Menjalin kemitraan yang harmonis dengan orang tua, masyarakat, dan dunia usaha.</li>
+                        </ul>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-bold mb-2 text-pink-600">Alamat Sekolah</h3>
+                        <p class="text-gray-700 mb-4">Jl. Raya Dramaga KM. 7, Kecamatan Dramaga, Kabupaten Bogor, Jawa Barat 16680</p>
+                        <div id="map"></div>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-bold mb-4 text-pink-600 text-center">Struktur Organisasi</h3>
+                        <div class="org-chart">
+                            <ul>
+                                <li>
+                                    <div>
+                                        <p>Dr. H. Bambang Supriyadi, M.Pd.</p>
+                                        <p class="title">Kepala Sekolah</p>
+                                    </div>
+                                    <ul>
+                                        <li>
+                                            <div>
+                                                <p>Siti Aminah, S.Pd.</p>
+                                                <p class="title">Waka Kurikulum</p>
+                                            </div>
+                                        </li>
+                                        <li>
+                                            <div>
+                                                <p>Ahmad Fauzi, M.Kom.</p>
+                                                <p class="title">Waka Kesiswaan</p>
+                                            </div>
+                                        </li>
+                                        <li>
+                                            <div>
+                                                <p>Drs. Budi Santoso</p>
+                                                <p class="title">Waka Sarpras</p>
+                                            </div>
+                                        </li>
+                                        <li>
+                                            <div>
+                                                <p>Endang Lestari, S.E.</p>
+                                                <p class="title">Kepala TU</p>
+                                            </div>
+                                        </li>
+                                    </ul>
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="berita-content" class="tab-content">
+                <h2 class="text-2xl font-bold mb-4 text-pink-700">Berita Terkini</h2>
+                <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8">
+                    <div class="bg-white p-6 rounded-xl shadow-lg hover:shadow-2xl transition-shadow duration-300">
+                        <h3 class="font-bold text-lg mb-2 text-pink-600">Tim Robotik Raih Juara Nasional</h3>
+                        <p class="text-gray-600 text-sm mb-3">28 Sep 2025</p>
+                        <p class="text-gray-700">Tim robotik kebanggaan sekolah berhasil meraih medali emas dalam kompetisi robotik tingkat nasional di Jakarta.</p>
+                    </div>
+                </div>
+                <h2 class="text-2xl font-bold mb-4 text-pink-700">Pengumuman Resmi</h2>
+                 <div class="bg-yellow-100 border-l-4 border-yellow-500 text-yellow-700 p-4 rounded-md shadow-sm">
+                    <p class="font-bold">Informasi Penting!</p><p>Pelaksanaan Ujian Tengah Semester (UTS) akan dilaksanakan secara daring mulai tanggal 15 Oktober 2025.</p>
+                </div>
+            </div>
+
+            <div id="akademik-content" class="tab-content" style="display:none;">
+                <h2 class="text-2xl font-bold mb-4 text-pink-700">Informasi Akademik</h2>
+                <div class="bg-white p-4 rounded-xl shadow-lg">
+                    <div class="flex border-b mb-4 items-center">
+                        <button onclick="showAkademikSubTab('jadwal')" class="sub-tab-btn active-sub-tab font-semibold py-2 px-4">Jadwal Pelajaran</button>
+                        <button onclick="showAkademikSubTab('kalender')" class="sub-tab-btn font-semibold py-2 px-4">Kalender Akademik</button>
+                        <button id="nilai-sub-tab-btn" onclick="showAkademikSubTab('nilai')" class="sub-tab-btn font-semibold py-2 px-4" style="display:none;">Lihat Nilai</button>
+                    </div>
+                    <div id="jadwal-sub-content" class="akademik-sub-content">
+                        <div class="mb-4">
+                            <label for="class-select" class="block text-sm font-medium text-gray-700 mb-1">Pilih Kelas:</label>
+                            <select id="class-select" onchange="updateSchedule()" class="bg-gray-50 border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-pink-500 focus:border-pink-500 block w-full p-2.5">
+                                <option value="XIIA">Kelas XII-A</option>
+                                <option value="XIIB">Kelas XII-B</option>
+                                <option value="XIIC">Kelas XII-C</option>
+                                <option value="XIID">Kelas XII-D</option>
+                                <option value="XIIE">Kelas XII-E</option>
+                                <option value="XIIF">Kelas XII-F</option>
+                                <option value="XIIG">Kelas XII-G</option>
+                                <option value="XIIH">Kelas XII-H</option>
+                                <option value="XIII">Kelas XII-I</option>
+                                <option value="XIIJ">Kelas XII-J</option>
+                                <option value="XIIK">Kelas XII-K</option>
+                                <option value="XIIL">Kelas XII-L</option>
+                            </select>
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table id="schedule-table" class="w-full text-left">
+                                <!-- Jadwal akan di-render oleh JavaScript -->
+                            </table>
+                        </div>
+                    </div>
+                    <div id="kalender-sub-content" class="akademik-sub-content" style="display:none;">
+                        <ul class="divide-y divide-gray-200">
+                           <li class="py-3 flex justify-between items-center"><span>15 - 20 Oktober 2025</span><span class="bg-blue-100 text-blue-800 text-sm font-medium mr-2 px-2.5 py-0.5 rounded">Ujian Tengah Semester</span></li>
+                           <li class="py-3 flex justify-between items-center"><span>10 - 22 Desember 2025</span><span class="bg-green-100 text-green-800 text-sm font-medium mr-2 px-2.5 py-0.5 rounded">Ujian Akhir Semester</span></li>
+                           <li class="py-3 flex justify-between items-center"><span>23 Des 2025 - 5 Jan 2026</span><span class="bg-red-100 text-red-800 text-sm font-medium mr-2 px-2.5 py-0.5 rounded">Libur Semester Ganjil</span></li>
+                        </ul>
+                    </div>
+                    <div id="nilai-sub-content" class="akademik-sub-content" style="display:none;">
+                        <p id="nilai-placeholder" class="text-center text-gray-500">Data nilai akan ditampilkan di sini.</p>
+                    </div>
+                </div>
+            </div>
+
+            <div id="agenda-content" class="tab-content" style="display:none;">
+                 <h2 class="text-2xl font-bold mb-4 text-pink-700">Agenda Kegiatan</h2>
+                 <ul class="space-y-4">
+                    <li class="bg-white p-4 rounded-lg shadow-md flex items-center gap-4">
+                        <div class="bg-pink-100 text-pink-700 p-3 rounded-lg text-center"><p class="font-bold text-2xl">05</p><p class="text-sm">OKT</p></div>
+                        <div><h3 class="font-semibold">Lomba Cerdas Cermat</h3><p class="text-sm text-gray-500">Lokasi: Aula | Waktu: 08.00</p></div>
+                        <button onclick="generateEventIdeas('Lomba Cerdas Cermat')" class="ml-auto bg-purple-500 hover:bg-purple-600 text-white font-bold py-1 px-3 rounded-lg text-sm flex items-center gap-2">✨ Hasilkan Ide</button>
+                    </li>
+                 </ul>
+            </div>
+
+            <div id="galeri-content" class="tab-content" style="display:none;">
+                 <h2 class="text-2xl font-bold mb-4 text-pink-700">Galeri Kegiatan Sekolah</h2>
+                 <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                    <img class="h-auto max-w-full rounded-lg shadow-md hover:scale-105 transition-transform" src="https://images.unsplash.com/photo-1577896851231-70ef18881754?q=80&w=2070" alt="Kegiatan Belajar Mengajar">
+                    <img class="h-auto max-w-full rounded-lg shadow-md hover:scale-105 transition-transform" src="https://images.unsplash.com/photo-1541123437800-1bb1268b5e06?q=80&w=2070" alt="Kegiatan Olahraga Basket">
+                    <img class="h-auto max-w-full rounded-lg shadow-md hover:scale-105 transition-transform" src="https://images.unsplash.com/photo-1523050854058-8df90110c9f1?q=80&w=2070" alt="Acara Wisuda">
+                    <img class="h-auto max-w-full rounded-lg shadow-md hover:scale-105 transition-transform" src="https://images.unsplash.com/photo-1554152125-429972386825?q=80&w=1964" alt="Kegiatan Pramuka">
+                 </div>
+            </div>
+
+            <div id="kontak-content" class="tab-content" style="display:none;">
+                <h2 class="text-2xl font-bold mb-6 text-pink-700 text-center">Hubungi Kami</h2>
+                <div class="bg-white p-8 rounded-xl shadow-lg text-center max-w-2xl mx-auto">
+                    <p class="text-lg mb-2"><strong>SMAN 1 DRAMAGA</strong></p>
+                    <p class="text-gray-600">Jl. Raya Dramaga KM. 7, Kec. Dramaga, Kab. Bogor, Jawa Barat 16680</p>
+                    <p class="text-gray-600 mt-4"><strong>Telepon:</strong> (0251) 8621738</p>
+                    <p class="text-gray-600"><strong>Email:</strong> <a href="mailto:info@sman1dramaga.sch.id" class="text-pink-600 hover:underline">info@sman1dramaga.sch.id</a></p>
+                    <div class="mt-6 flex justify-center space-x-4">
+                        <a href="#" class="text-blue-600 hover:text-blue-800">Facebook</a>
+                        <a href="#" class="text-pink-500 hover:text-pink-700">Instagram</a>
+                        <a href="#" class="text-red-600 hover:text-red-800">YouTube</a>
+                    </div>
+                </div>
+            </div>
+            
+            <div id="admin-dashboard-content" class="tab-content" style="display:none;"><h2 class="text-2xl font-bold mb-4 text-pink-700">Dashboard Administrator</h2><div class="grid md:grid-cols-2 gap-6"><div class="bg-white p-6 rounded-xl shadow-lg text-center"><h3 class="font-bold text-lg text-pink-600">Pengguna Terdaftar (Simulasi)</h3><p class="text-4xl font-bold mt-2">150</p></div><div class="bg-white p-6 rounded-xl shadow-lg text-center"><h3 class="font-bold text-lg text-green-600">Total Guru (Simulasi)</h3><p class="text-4xl font-bold mt-2">25</p></div></div></div>
+            <!-- Dynamic Content END -->
+        </main>
+    </div>
+
+    <!-- Modals -->
+    <div id="event-idea-modal" class="modal fixed inset-0 bg-black bg-opacity-50 items-center justify-center p-4 z-40"><div class="bg-white rounded-lg shadow-2xl p-6 max-w-lg w-full"><h3 class="text-lg font-bold mb-4">✨ Ide Acara dari AI</h3><div id="event-idea-content" class="min-h-[100px] bg-gray-50 p-3 rounded"></div><div class="text-right mt-4"><button onclick="closeModal('event-idea-modal')" class="bg-gray-300 text-gray-800 px-4 py-2 rounded-lg">Tutup</button></div></div></div>
+    
+    <!-- Leaflet JS for Maps -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script>
+        const geminiApiKey = "";
+
+        let currentUserRole = null;
+        let currentStudentName = null;
+        const ADMIN_PASSWORD = '190708';
+        const DOM = {
+            roleDisplay: document.getElementById('role-display'),
+            studentNameForm: document.getElementById('student-name-form'),
+            adminPasswordForm: document.getElementById('admin-password-form'),
+            allTabs: document.querySelectorAll('.tab-btn'),
+            allContents: document.querySelectorAll('.tab-content'),
+        };
+        let map;
+
+        const schedules = {
+            XIIA: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'B. Indonesia', 'Matematika (Peminatan)', 'Sejarah Indonesia', 'Fisika'] },
+                { time: '07:15 - 08:00', subjects: ['B. Inggris', 'B. Indonesia', 'Matematika (Peminatan)', 'Sejarah Indonesia', 'Fisika'] },
+                { time: '08:00 - 08:45', subjects: ['B. Inggris', 'PKn', 'Kimia', 'B. Sunda', 'Matematika (Wajib)'] },
+                { time: '08:45 - 09:30', subjects: ['Agama', 'PKn', 'Kimia', 'B. Sunda', 'Matematika (Wajib)'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['Seni Budaya', 'Biologi', 'Fisika', 'Sosiologi', 'PJOK'] },
+                { time: '10:45 - 11:30', subjects: ['Seni Budaya', 'Biologi', 'Fisika', 'Sosiologi', 'PJOK'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['Matematika (Wajib)', 'Ekonomi', 'Sejarah (Peminatan)', 'Kimia', 'B. Indonesia'] },
+                { time: '13:15 - 14:00', subjects: ['Matematika (Wajib)', 'Ekonomi', 'Sejarah (Peminatan)', 'Kimia', 'B. Indonesia'] },
+                { time: '14:00 - 14:45', subjects: ['Prakarya', 'Geografi', 'TIK', 'Biologi', 'B. Inggris'] }
+            ],
+            XIIB: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'Kimia', 'B. Inggris', 'PJOK', 'Sejarah Indonesia'] },
+                { time: '07:15 - 08:00', subjects: ['Biologi', 'Kimia', 'B. Inggris', 'PJOK', 'Sejarah Indonesia'] },
+                { time: '08:00 - 08:45', subjects: ['Biologi', 'Seni Budaya', 'Matematika (Wajib)', 'Agama', 'Geografi'] },
+                { time: '08:45 - 09:30', subjects: ['Fisika', 'Seni Budaya', 'Matematika (Wajib)', 'Agama', 'Geografi'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['Matematika (Peminatan)', 'Sejarah (Peminatan)', 'B. Indonesia', 'PKn', 'Sosiologi'] },
+                { time: '10:45 - 11:30', subjects: ['Matematika (Peminatan)', 'Sejarah (Peminatan)', 'B. Indonesia', 'PKn', 'Sosiologi'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['B. Sunda', 'TIK', 'Ekonomi', 'Prakarya', 'Matematika (Wajib)'] },
+                { time: '13:15 - 14:00', subjects: ['B. Sunda', 'TIK', 'Ekonomi', 'Prakarya', 'Matematika (Wajib)'] },
+                { time: '14:00 - 14:45', subjects: ['PKn', 'Fisika', 'B. Inggris', 'B. Indonesia', 'Kimia'] }
+            ],
+            XIIC: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'Sejarah Indonesia', 'Seni Budaya', 'B. Indonesia', 'PJOK'] },
+                { time: '07:15 - 08:00', subjects: ['Agama', 'Sejarah Indonesia', 'Seni Budaya', 'B. Indonesia', 'PJOK'] },
+                { time: '08:00 - 08:45', subjects: ['Matematika (Wajib)', 'Geografi', 'PKn', 'Kimia', 'Ekonomi'] },
+                { time: '08:45 - 09:30', subjects: ['Matematika (Wajib)', 'Geografi', 'PKn', 'Kimia', 'Ekonomi'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['B. Inggris', 'Fisika', 'Sosiologi', 'TIK', 'B. Sunda'] },
+                { time: '10:45 - 11:30', subjects: ['B. Inggris', 'Fisika', 'Sosiologi', 'TIK', 'B. Sunda'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['Sejarah (Peminatan)', 'Matematika (Peminatan)', 'Prakarya', 'Biologi', 'Fisika'] },
+                { time: '13:15 - 14:00', subjects: ['Sejarah (Peminatan)', 'Matematika (Peminatan)', 'Prakarya', 'Biologi', 'Fisika'] },
+                { time: '14:00 - 14:45', subjects: ['Kimia', 'B. Indonesia', 'Matematika (Wajib)', 'B. Inggris', 'PKn'] }
+            ],
+            XIID: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'PJOK', 'Agama', 'Matematika (Peminatan)', 'B. Inggris'] },
+                { time: '07:15 - 08:00', subjects: ['Sosiologi', 'PJOK', 'Agama', 'Matematika (Peminatan)', 'B. Inggris'] },
+                { time: '08:00 - 08:45', subjects: ['Sosiologi', 'B. Sunda', 'B. Indonesia', 'Fisika', 'Sejarah (Peminatan)'] },
+                { time: '08:45 - 09:30', subjects: ['Kimia', 'B. Sunda', 'B. Indonesia', 'Fisika', 'Sejarah (Peminatan)'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['PKn', 'Matematika (Wajib)', 'Geografi', 'Seni Budaya', 'TIK'] },
+                { time: '10:45 - 11:30', subjects: ['PKn', 'Matematika (Wajib)', 'Geografi', 'Seni Budaya', 'TIK'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['Biologi', 'Prakarya', 'Ekonomi', 'Matematika (Wajib)', 'Sejarah Indonesia'] },
+                { time: '13:15 - 14:00', subjects: ['Biologi', 'Prakarya', 'Ekonomi', 'Matematika (Wajib)', 'Sejarah Indonesia'] },
+                { time: '14:00 - 14:45', subjects: ['Geografi', 'Kimia', 'Fisika', 'B. Indonesia', 'Sosiologi'] }
+            ],
+             XIIE: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'B. Indonesia', 'Matematika (Peminatan)', 'Sejarah Indonesia', 'Fisika'] },
+                { time: '07:15 - 08:00', subjects: ['B. Inggris', 'B. Indonesia', 'Matematika (Peminatan)', 'Sejarah Indonesia', 'Fisika'] },
+                { time: '08:00 - 08:45', subjects: ['B. Inggris', 'PKn', 'Kimia', 'B. Sunda', 'Matematika (Wajib)'] },
+                { time: '08:45 - 09:30', subjects: ['Agama', 'PKn', 'Kimia', 'B. Sunda', 'Matematika (Wajib)'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['Seni Budaya', 'Biologi', 'Fisika', 'Sosiologi', 'PJOK'] },
+                { time: '10:45 - 11:30', subjects: ['Seni Budaya', 'Biologi', 'Fisika', 'Sosiologi', 'PJOK'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['Matematika (Wajib)', 'Ekonomi', 'Sejarah (Peminatan)', 'Kimia', 'B. Indonesia'] },
+                { time: '13:15 - 14:00', subjects: ['Matematika (Wajib)', 'Ekonomi', 'Sejarah (Peminatan)', 'Kimia', 'B. Indonesia'] },
+                { time: '14:00 - 14:45', subjects: ['Prakarya', 'Geografi', 'TIK', 'Biologi', 'B. Inggris'] }
+            ],
+            XIIF: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'Kimia', 'B. Inggris', 'PJOK', 'Sejarah Indonesia'] },
+                { time: '07:15 - 08:00', subjects: ['Biologi', 'Kimia', 'B. Inggris', 'PJOK', 'Sejarah Indonesia'] },
+                { time: '08:00 - 08:45', subjects: ['Biologi', 'Seni Budaya', 'Matematika (Wajib)', 'Agama', 'Geografi'] },
+                { time: '08:45 - 09:30', subjects: ['Fisika', 'Seni Budaya', 'Matematika (Wajib)', 'Agama', 'Geografi'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['Matematika (Peminatan)', 'Sejarah (Peminatan)', 'B. Indonesia', 'PKn', 'Sosiologi'] },
+                { time: '10:45 - 11:30', subjects: ['Matematika (Peminatan)', 'Sejarah (Peminatan)', 'B. Indonesia', 'PKn', 'Sosiologi'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['B. Sunda', 'TIK', 'Ekonomi', 'Prakarya', 'Matematika (Wajib)'] },
+                { time: '13:15 - 14:00', subjects: ['B. Sunda', 'TIK', 'Ekonomi', 'Prakarya', 'Matematika (Wajib)'] },
+                { time: '14:00 - 14:45', subjects: ['PKn', 'Fisika', 'B. Inggris', 'B. Indonesia', 'Kimia'] }
+            ],
+            XIIG: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'Sejarah Indonesia', 'Seni Budaya', 'B. Indonesia', 'PJOK'] },
+                { time: '07:15 - 08:00', subjects: ['Agama', 'Sejarah Indonesia', 'Seni Budaya', 'B. Indonesia', 'PJOK'] },
+                { time: '08:00 - 08:45', subjects: ['Matematika (Wajib)', 'Geografi', 'PKn', 'Kimia', 'Ekonomi'] },
+                { time: '08:45 - 09:30', subjects: ['Matematika (Wajib)', 'Geografi', 'PKn', 'Kimia', 'Ekonomi'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['B. Inggris', 'Fisika', 'Sosiologi', 'TIK', 'B. Sunda'] },
+                { time: '10:45 - 11:30', subjects: ['B. Inggris', 'Fisika', 'Sosiologi', 'TIK', 'B. Sunda'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['Sejarah (Peminatan)', 'Matematika (Peminatan)', 'Prakarya', 'Biologi', 'Fisika'] },
+                { time: '13:15 - 14:00', subjects: ['Sejarah (Peminatan)', 'Matematika (Peminatan)', 'Prakarya', 'Biologi', 'Fisika'] },
+                { time: '14:00 - 14:45', subjects: ['Kimia', 'B. Indonesia', 'Matematika (Wajib)', 'B. Inggris', 'PKn'] }
+            ],
+            XIIH: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'PJOK', 'Agama', 'Matematika (Peminatan)', 'B. Inggris'] },
+                { time: '07:15 - 08:00', subjects: ['Sosiologi', 'PJOK', 'Agama', 'Matematika (Peminatan)', 'B. Inggris'] },
+                { time: '08:00 - 08:45', subjects: ['Sosiologi', 'B. Sunda', 'B. Indonesia', 'Fisika', 'Sejarah (Peminatan)'] },
+                { time: '08:45 - 09:30', subjects: ['Kimia', 'B. Sunda', 'B. Indonesia', 'Fisika', 'Sejarah (Peminatan)'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['PKn', 'Matematika (Wajib)', 'Geografi', 'Seni Budaya', 'TIK'] },
+                { time: '10:45 - 11:30', subjects: ['PKn', 'Matematika (Wajib)', 'Geografi', 'Seni Budaya', 'TIK'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['Biologi', 'Prakarya', 'Ekonomi', 'Matematika (Wajib)', 'Sejarah Indonesia'] },
+                { time: '13:15 - 14:00', subjects: ['Biologi', 'Prakarya', 'Ekonomi', 'Matematika (Wajib)', 'Sejarah Indonesia'] },
+                { time: '14:00 - 14:45', subjects: ['Geografi', 'Kimia', 'Fisika', 'B. Indonesia', 'Sosiologi'] }
+            ],
+            XIII: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'B. Indonesia', 'Matematika (Peminatan)', 'Sejarah Indonesia', 'Fisika'] },
+                { time: '07:15 - 08:00', subjects: ['B. Inggris', 'B. Indonesia', 'Matematika (Peminatan)', 'Sejarah Indonesia', 'Fisika'] },
+                { time: '08:00 - 08:45', subjects: ['B. Inggris', 'PKn', 'Kimia', 'B. Sunda', 'Matematika (Wajib)'] },
+                { time: '08:45 - 09:30', subjects: ['Agama', 'PKn', 'Kimia', 'B. Sunda', 'Matematika (Wajib)'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['Seni Budaya', 'Biologi', 'Fisika', 'Sosiologi', 'PJOK'] },
+                { time: '10:45 - 11:30', subjects: ['Seni Budaya', 'Biologi', 'Fisika', 'Sosiologi', 'PJOK'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['Matematika (Wajib)', 'Ekonomi', 'Sejarah (Peminatan)', 'Kimia', 'B. Indonesia'] },
+                { time: '13:15 - 14:00', subjects: ['Matematika (Wajib)', 'Ekonomi', 'Sejarah (Peminatan)', 'Kimia', 'B. Indonesia'] },
+                { time: '14:00 - 14:45', subjects: ['Prakarya', 'Geografi', 'TIK', 'Biologi', 'B. Inggris'] }
+            ],
+            XIIJ: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'Kimia', 'B. Inggris', 'PJOK', 'Sejarah Indonesia'] },
+                { time: '07:15 - 08:00', subjects: ['Biologi', 'Kimia', 'B. Inggris', 'PJOK', 'Sejarah Indonesia'] },
+                { time: '08:00 - 08:45', subjects: ['Biologi', 'Seni Budaya', 'Matematika (Wajib)', 'Agama', 'Geografi'] },
+                { time: '08:45 - 09:30', subjects: ['Fisika', 'Seni Budaya', 'Matematika (Wajib)', 'Agama', 'Geografi'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['Matematika (Peminatan)', 'Sejarah (Peminatan)', 'B. Indonesia', 'PKn', 'Sosiologi'] },
+                { time: '10:45 - 11:30', subjects: ['Matematika (Peminatan)', 'Sejarah (Peminatan)', 'B. Indonesia', 'PKn', 'Sosiologi'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['B. Sunda', 'TIK', 'Ekonomi', 'Prakarya', 'Matematika (Wajib)'] },
+                { time: '13:15 - 14:00', subjects: ['B. Sunda', 'TIK', 'Ekonomi', 'Prakarya', 'Matematika (Wajib)'] },
+                { time: '14:00 - 14:45', subjects: ['PKn', 'Fisika', 'B. Inggris', 'B. Indonesia', 'Kimia'] }
+            ],
+            XIIK: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'Sejarah Indonesia', 'Seni Budaya', 'B. Indonesia', 'PJOK'] },
+                { time: '07:15 - 08:00', subjects: ['Agama', 'Sejarah Indonesia', 'Seni Budaya', 'B. Indonesia', 'PJOK'] },
+                { time: '08:00 - 08:45', subjects: ['Matematika (Wajib)', 'Geografi', 'PKn', 'Kimia', 'Ekonomi'] },
+                { time: '08:45 - 09:30', subjects: ['Matematika (Wajib)', 'Geografi', 'PKn', 'Kimia', 'Ekonomi'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['B. Inggris', 'Fisika', 'Sosiologi', 'TIK', 'B. Sunda'] },
+                { time: '10:45 - 11:30', subjects: ['B. Inggris', 'Fisika', 'Sosiologi', 'TIK', 'B. Sunda'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['Sejarah (Peminatan)', 'Matematika (Peminatan)', 'Prakarya', 'Biologi', 'Fisika'] },
+                { time: '13:15 - 14:00', subjects: ['Sejarah (Peminatan)', 'Matematika (Peminatan)', 'Prakarya', 'Biologi', 'Fisika'] },
+                { time: '14:00 - 14:45', subjects: ['Kimia', 'B. Indonesia', 'Matematika (Wajib)', 'B. Inggris', 'PKn'] }
+            ],
+            XIIL: [
+                { time: '06:30 - 07:15', subjects: ['Upacara Bendera', 'PJOK', 'Agama', 'Matematika (Peminatan)', 'B. Inggris'] },
+                { time: '07:15 - 08:00', subjects: ['Sosiologi', 'PJOK', 'Agama', 'Matematika (Peminatan)', 'B. Inggris'] },
+                { time: '08:00 - 08:45', subjects: ['Sosiologi', 'B. Sunda', 'B. Indonesia', 'Fisika', 'Sejarah (Peminatan)'] },
+                { time: '08:45 - 09:30', subjects: ['Kimia', 'B. Sunda', 'B. Indonesia', 'Fisika', 'Sejarah (Peminatan)'] },
+                { time: '09:30 - 10:00', subjects: ['ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT', 'ISTIRAHAT'] },
+                { time: '10:00 - 10:45', subjects: ['PKn', 'Matematika (Wajib)', 'Geografi', 'Seni Budaya', 'TIK'] },
+                { time: '10:45 - 11:30', subjects: ['PKn', 'Matematika (Wajib)', 'Geografi', 'Seni Budaya', 'TIK'] },
+                { time: '11:30 - 12:30', subjects: ['ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT', 'ISTIRAHAT & SHOLAT'] },
+                { time: '12:30 - 13:15', subjects: ['Biologi', 'Prakarya', 'Ekonomi', 'Matematika (Wajib)', 'Sejarah Indonesia'] },
+                { time: '13:15 - 14:00', subjects: ['Biologi', 'Prakarya', 'Ekonomi', 'Matematika (Wajib)', 'Sejarah Indonesia'] },
+                { time: '14:00 - 14:45', subjects: ['Geografi', 'Kimia', 'Fisika', 'B. Indonesia', 'Sosiologi'] }
+            ]
+        };
+
+        async function callGemini(prompt, loadingElement, resultElement, systemInstruction = null) {
+            loadingElement.innerHTML = '<div class="spinner mx-auto"></div>';
+            const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${geminiApiKey}`;
+            const payload = { contents: [{ parts: [{ text: prompt }] }] };
+            if (systemInstruction) { payload.systemInstruction = { parts: [{ text: systemInstruction }] }; }
+
+            try {
+                const response = await fetch(apiUrl, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
+                if (!response.ok) { throw new Error(`HTTP error! status: ${response.status}`); }
+                const result = await response.json();
+                const text = result.candidates?.[0]?.content?.parts?.[0]?.text;
+                if (text) { resultElement.innerText = text; } else { throw new Error("No text found in response"); }
+            } catch (error) {
+                console.error("Gemini API call failed:", error);
+                resultElement.innerText = "Maaf, terjadi kesalahan saat menghubungi AI. Coba lagi nanti.";
+            } finally {
+                if(loadingElement.querySelector('.spinner')) { loadingElement.innerHTML = resultElement.innerHTML; }
+            }
+        }
+
+        function selectRole(role) {
+            DOM.studentNameForm.style.display = 'none';
+            DOM.adminPasswordForm.style.display = 'none';
+            if (role === 'admin') DOM.adminPasswordForm.style.display = 'block';
+            else if (role === 'siswa') DOM.studentNameForm.style.display = 'block';
+            else { currentUserRole = role; finishLogin(); }
+        }
+
+        function loginStudent() {
+            const nameInput = document.getElementById('student-name-input');
+            if (nameInput.value.trim()) {
+                currentUserRole = 'siswa';
+                currentStudentName = nameInput.value.trim();
+                finishLogin();
+            } else { console.error('Nama tidak boleh kosong!'); }
+        }
+        function loginAdmin() {
+            const passInput = document.getElementById('admin-password-input');
+            if (passInput.value === ADMIN_PASSWORD) {
+                currentUserRole = 'admin';
+                finishLogin();
+            } else document.getElementById('admin-error-msg').style.display = 'block';
+        }
+
+        function finishLogin() {
+            document.getElementById('role-selection-overlay').style.display = 'none';
+            document.getElementById('main-container').style.display = 'block';
+            updateUIForRole();
+            updateSchedule(); // Initialize schedule view
+        }
+        
+        function showRoleSelection() { location.reload(); }
+
+        function updateUIForRole() {
+            if (!currentUserRole) return;
+            DOM.roleDisplay.textContent = `Peran: ${currentUserRole.charAt(0).toUpperCase() + currentUserRole.slice(1)}`;
+            if (currentStudentName) DOM.roleDisplay.innerHTML += `<br><span class="text-sm font-normal">${currentStudentName}</span>`;
+            
+            document.getElementById('tab-admin-dashboard').style.display = (currentUserRole === 'admin') ? 'block' : 'none';
+            document.getElementById('nilai-sub-tab-btn').style.display = (currentUserRole === 'siswa') ? 'block' : 'none';
+
+            if (currentUserRole === 'admin') {
+                showTab('admin-dashboard');
+            } else {
+                showTab('berita');
+            }
+            if (currentUserRole === 'siswa') {
+                showStudentGrades();
+            }
+        }
+        
+        function showTab(tabName) {
+            DOM.allContents.forEach(c => c.style.display = 'none');
+            document.getElementById(`${tabName}-content`).style.display = 'block';
+            DOM.allTabs.forEach(t => t.classList.remove('active-tab'));
+            const activeTab = document.querySelector(`button[onclick="showTab('${tabName}')"]`);
+            if (activeTab) activeTab.classList.add('active-tab');
+
+            if(tabName === 'profil' && !map) {
+                setTimeout(initMap, 0);
+            }
+        }
+        
+        function showAkademikSubTab(subTabName) {
+            document.querySelectorAll('.akademik-sub-content').forEach(c => c.style.display = 'none');
+            document.getElementById(`${subTabName}-sub-content`).style.display = 'block';
+            document.querySelectorAll('.sub-tab-btn').forEach(t => t.classList.remove('active-sub-tab'));
+            const activeSubTab = document.querySelector(`button[onclick="showAkademikSubTab('${subTabName}')"]`);
+            if (activeSubTab) activeSubTab.classList.add('active-sub-tab');
+        }
+
+        function updateSchedule() {
+            const selectedClass = document.getElementById('class-select').value;
+            const scheduleData = schedules[selectedClass];
+            const table = document.getElementById('schedule-table');
+            
+            let tableHTML = `
+                <thead><tr class="bg-pink-100">
+                    <th class="p-3">Waktu</th><th class="p-3">Senin</th><th class="p-3">Selasa</th>
+                    <th class="p-3">Rabu</th><th class="p-3">Kamis</th><th class="p-3">Jumat</th>
+                </tr></thead>
+                <tbody>`;
+            
+            scheduleData.forEach(row => {
+                tableHTML += `<tr class="border-b"><td class="p-3 font-semibold">${row.time}</td>`;
+                row.subjects.forEach(subject => {
+                    const isBreak = subject.toLowerCase().includes('istirahat');
+                    tableHTML += `<td class="p-3 ${isBreak ? 'break' : ''}">${subject}</td>`;
+                });
+                tableHTML += `</tr>`;
+            });
+
+            tableHTML += `</tbody>`;
+            table.innerHTML = tableHTML;
+        }
+
+        function showStudentGrades() {
+            const placeholder = document.getElementById('nilai-placeholder');
+            const grades = [
+                { subject: 'Matematika', score: 85, grade: 'A-' },
+                { subject: 'Bahasa Indonesia', score: 92, grade: 'A' },
+                { subject: 'Fisika', score: 78, grade: 'B+' },
+                { subject: 'Kimia', score: 80, grade: 'B+' },
+            ];
+
+            let tableHTML = `
+                <h3 class="text-lg font-bold mb-2 text-pink-700">Transkrip Nilai: ${currentStudentName}</h3>
+                <div class="overflow-x-auto"><table class="w-full text-left">
+                    <thead><tr class="bg-pink-100"><th class="p-3">Mata Pelajaran</th><th class="p-3">Skor</th><th class="p-3">Nilai Huruf</th></tr></thead>
+                    <tbody>`;
+            grades.forEach(g => {
+                tableHTML += `<tr class="border-b"><td class="p-3 font-semibold">${g.subject}</td><td class="p-3">${g.score}</td><td class="p-3">${g.grade}</td></tr>`;
+            });
+            tableHTML += '</tbody></table></div>';
+            placeholder.innerHTML = tableHTML;
+        }
+
+        function closeModal(modalId) {
+            document.getElementById(modalId).classList.remove('flex');
+        }
+        
+        function generateEventIdeas(eventName) {
+            const modal = document.getElementById('event-idea-modal');
+            modal.classList.add('flex');
+            const contentDiv = document.getElementById('event-idea-content');
+            const prompt = `Anda adalah seorang perencana acara OSIS SMAN 1 Dramaga yang kreatif. Berikan beberapa ide menarik (bisa berupa tema, kegiatan unik, atau slogan) untuk acara sekolah bernama "${eventName}". Buatlah dalam format daftar poin.`;
+            callGemini(prompt, contentDiv, contentDiv);
+        }
+
+        function initMap() {
+            const lat = -6.5566;
+            const lng = 106.7342;
+            if (document.getElementById('map') && !map) {
+                map = L.map('map').setView([lat, lng], 16);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '© OpenStreetMap'
+                }).addTo(map);
+                L.marker([lat, lng]).addTo(map).bindPopup("<b>SMAN 1 Dramaga</b>").openPopup();
+            }
+        }
+
+        // Initialize the page
+        document.addEventListener('DOMContentLoaded', () => {
+            updateSchedule();
+        });
+    </script>
+</body>
+</html>
+
